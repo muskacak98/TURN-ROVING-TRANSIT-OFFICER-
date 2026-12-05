@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Roving Queue – MRT</title>
+<style>
+:root{--bg:#0b1220;--panel:#fff;--ink:#0b1220;--bar:#1f5fd0;--bar2:#174aa6;--cur:#12a150;--txt:#fff;--mut:#9fb3d9;--btn:#e8eefc;--btnink:#0b1220;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#05080f;--panel:#f4f7ff}}
+:root[data-theme="dark"]{--bg:#05080f;--panel:#f4f7ff}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:10px}
+.tv{border:6px solid #111;border-radius:10px;overflow:hidden;background:#000}
+.top{display:grid;grid-template-columns:1fr 150px;gap:0;background:var(--panel)}
+.media{background:#000;aspect-ratio:16/9;position:relative}
+.media iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.media .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;padding:10px;font-size:14px}
+.clockbox{background:#0b2a66;display:flex;align-items:center;justify-content:center;padding:6px}
+.clockbox svg{width:100%;height:auto;max-width:150px}
+.rows .r{display:flex;justify-content:space-between;align-items:center;padding:9px 14px;background:var(--bar);font-weight:800;font-size:clamp(16px,4.2vw,30px);border-top:2px solid #0b1220;text-transform:uppercase}
+.rows .r:nth-child(even){background:var(--bar2)}
+.rows .r.cur{background:var(--cur)}
+.rows .r small{display:block;font-size:.5em;font-weight:600;opacity:.85}
+.rows .m{white-space:nowrap}
+.time{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#0b2a66;padding:8px 14px;font-weight:700}
+.time b{font-size:clamp(20px,5.5vw,38px);font-variant-numeric:tabular-nums;letter-spacing:.04em}
+.time span{font-size:clamp(12px,3vw,18px);color:var(--mut)}
+.bn{display:none;background:#12a150;padding:10px 14px;font-weight:800;font-size:clamp(16px,4.5vw,28px);text-transform:uppercase;text-align:center}
+.foot{background:#0b1220;text-align:center;padding:8px;font-weight:700;letter-spacing:.05em;font-size:clamp(13px,3vw,20px)}
+.ctl{display:flex;gap:10px;margin:12px 0;flex-wrap:wrap}
+.ctl button,.adm button{flex:1;min-width:120px;padding:16px;font-size:18px;font-weight:800;border:0;border-radius:12px;background:var(--btn);color:var(--btnink);cursor:pointer}
+.ctl .go{background:var(--cur);color:#fff}
+.adm{display:none;background:#121c33;border-radius:12px;padding:12px}
+.adm.on{display:block}
+.adm label{display:block;margin:10px 0 4px;color:var(--mut);font-size:14px}
+.adm input,.adm textarea{width:100%;padding:12px;font-size:16px;border-radius:8px;border:1px solid #33456f;background:#0b1220;color:#fff}
+.adm textarea{min-height:100px}
+.adm button{margin-top:12px;width:100%}
+@media(max-width:560px){.top{grid-template-columns:1fr}.clockbox{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <div class="tv">
+  <div class="top">
+   <div class="media" id="media"></div>
+   <div class="clockbox"><svg viewBox="0 0 100 100" id="clk"></svg></div>
+  </div>
+  <div class="bn" id="bn"></div>
+  <div class="time"><span>JAM MALAYSIA (MYT)</span><b id="dig">--:--:--</b><span id="dt"></span></div>
+  <div class="rows" id="rows"></div>
+  <div class="foot" id="foot"></div>
+ </div>
+ <div class="ctl">
+  <button class="go" id="next">⏭ Seterusnya</button>
+  <button id="pause">⏸ Jeda</button>
+  <button id="snd">🔇 Bunyi: Mati</button>
+  <button id="call">📢 Panggil</button>
+  <button id="admb">⚙ Tetapan</button>
+ </div>
+ <div class="adm" id="adm">
+  <label>Senarai pegawai (satu nama sebaris, ikut giliran)</label>
+  <textarea id="names"></textarea>
+  <label>Lokasi / Line</label><input id="loc">
+  <label>Minit setiap giliran roving</label><input id="dur" type="number" min="1">
+  <label>Pautan YouTube (kotak media)</label><input id="yt" placeholder="https://youtube.com/watch?v=...">
+  <label>Suara pengumuman</label><select id="vc" style="width:100%;padding:12px;font-size:16px;border-radius:8px;border:1px solid #33456f;background:#0b1220;color:#fff"></select>
+  <p id="vs" style="font-size:14px;color:var(--mut);margin:6px 0 0"></p>
+  <button id="save">Simpan</button>
+ </div>
+</div>
+<script>
+var KEY="roving-q-v1";
+var S={q:["Awe","Fad","Luq","Ajis"],loc:"G2 North · Putrajaya Line",dur:15,yt:"",start:Date.now(),paused:false,left:0};
+try{var o=JSON.parse(localStorage.getItem(KEY));if(o&&o.q)S=o}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function $(i){return document.getElementById(i)}
+function rem(){return S.paused?S.left:Math.max(0,S.dur*60000-(Date.now()-S.start))}
+function nextOne(){S.q.push(S.q.shift());S.start=Date.now();S.left=S.dur*60000;S.warned=false;save();draw();announce()}
+function ytId(u){var m=(u||"").match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/);return m?m[1]:""}
+function media(){var id=ytId(S.yt),m=$("media");
+ m.innerHTML=id?'<iframe src="https://www.youtube.com/embed/'+id+'?autoplay=1&mute=1&loop=1&playlist='+id+'&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>':'<div class="ph">Kotak media<br>Tampal pautan YouTube di Tetapan</div>'}
+function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function draw(){
+ var ms=rem(),r=Math.ceil(ms/60000),mm=Math.floor(ms/60000),ss=Math.floor(ms%60000/1000),h="",cd=(mm<10?"0":"")+mm+":"+(ss<10?"0":"")+ss;
+ S.q.forEach(function(n,i){
+  if(i===0)h+='<div class="r cur"><span>'+esc(n)+'<small>Bersedia naik</small></span><span class="m" style="text-align:right">'+r+' min<small>'+(S.paused?"JEDA · ":"")+cd+'</small></span></div>';
+  else h+='<div class="r"><span>'+esc(n)+'<small>Giliran seterusnya</small></span><span class="m">'+(r+i*S.dur)+' min</span></div>'});
+ $("rows").innerHTML=h;$("foot").textContent="ROVING QUEUE · "+S.loc;
+ $("pause").textContent=S.paused?"▶ Sambung":"⏸ Jeda"}
+function clock(){
+ var d=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kuala_Lumpur"}));
+ var s=d.getSeconds(),m=d.getMinutes()+s/60,hh=(d.getHours()%12)+m/60,t="";
+ function p(n){return(n<10?"0":"")+n}
+ $("dig").textContent=p(d.getHours())+":"+p(d.getMinutes())+":"+p(s);
+ $("dt").textContent=d.toLocaleDateString("ms-MY",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+ for(var i=0;i<60;i++){var a=i*6*Math.PI/180,l=i%5?2:5,x1=50+Math.sin(a)*46,y1=50-Math.cos(a)*46,x2=50+Math.sin(a)*(46-l),y2=50-Math.cos(a)*(46-l);
+  t+='<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="#fff" stroke-width="'+(i%5?.8:1.8)+'"/>'}
+ function hand(v,len,w,c){var a=v*Math.PI/180;return '<line x1="50" y1="50" x2="'+(50+Math.sin(a)*len)+'" y2="'+(50-Math.cos(a)*len)+'" stroke="'+c+'" stroke-width="'+w+'" stroke-linecap="round"/>'}
+ $("clk").innerHTML='<circle cx="50" cy="50" r="49" fill="#0b2a66"/>'+t+hand(hh*30,24,3,"#fff")+hand(m*6,36,2,"#fff")+hand(s*6,40,1,"#ff4d4d")}
+function tick(){clock();if(!S.paused&&rem()<=0)nextOne();else{if(!S.paused&&!S.warned&&rem()<=120000&&S.dur*60000>120000){S.warned=true;save();announce()}draw()}}
+var snd=false,AC=null;
+function chime(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();[[880,0],[660,.45]].forEach(function(n){var o=AC.createOscillator(),g=AC.createGain(),t0=AC.currentTime+n[1];o.type="sine";o.frequency.value=n[0];g.gain.setValueAtTime(.0001,t0);g.gain.exponentialRampToValueAtTime(.5,t0+.03);g.gain.exponentialRampToValueAtTime(.0001,t0+.5);o.connect(g);g.connect(AC.destination);o.start(t0);o.stop(t0+.55)})}catch(e){}}
+function vl(){try{return speechSynthesis.getVoices()||[]}catch(e){return[]}}
+function lg(x){return x.lang.toLowerCase().replace("_","-")}
+function pick(){var v=vl(),f=function(p){return v.filter(function(x){return lg(x).indexOf(p)===0})[0]};var c=S.voice&&v.filter(function(x){return x.name===S.voice})[0];var m=function(p){return v.filter(function(x){return lg(x).indexOf(p)===0&&!/female|perempuan|wanita/i.test(x.name)})[0]};return c||m("ms")||f("ms")||m("id")||f("id")||m("en")||f("en")||null}
+function vfill(){var v=vl(),s=$("vc"),h='<option value="">Automatik (utamakan Melayu)</option>';v.forEach(function(x){h+='<option value="'+esc(x.name)+'">'+esc(x.name)+" ("+x.lang+")</option>"});s.innerHTML=h;s.value=S.voice||"";var has=v.some(function(x){return lg(x).indexOf("ms")===0});$("vs").textContent=has?"✔ Suara Melayu dijumpai pada peranti ini.":"✖ Suara Melayu belum dipasang pada peranti ini. Pasang: Tetapan telefon › Teks-ke-pertuturan › Google › Pasang data suara › Bahasa Melayu."}
+function say(t){try{var s=speechSynthesis;s.cancel();s.resume();var u=new SpeechSynthesisUtterance(t),v=pick();if(v){u.voice=v;u.lang=v.lang}else u.lang="ms-MY";u.rate=.9;u.pitch=.6;u.volume=1;u.onerror=function(e){$("vs").textContent="Ralat suara: "+(e.error||"tidak diketahui")};window._u=u;setTimeout(function(){s.speak(u)},150)}catch(e){$("vs").textContent="Pelayar ini tidak menyokong suara."}}
+banner=function(n){var b=$("bn");b.textContent="\ud83d\udce2 "+n;b.style.display="block";clearTimeout(window._bt);window._bt=setTimeout(function(){b.style.display="none"},8000)};
+vfill();try{speechSynthesis.onvoiceschanged=vfill}catch(e){}
+$("vc").onchange=function(){S.voice=this.value;save();say("Panggilan kepada "+S.q[0])};
+function banner(n){var b=$("bn");b.textContent="📢 Panggilan: "+n+" — sila roving sekarang";b.style.display="block";clearTimeout(banner.t);banner.t=setTimeout(function(){b.style.display="none"},8000)}
+function announce(force){if(!snd&&!force)return;var r=Math.max(1,Math.ceil(rem()/60000)),t=S.q[0]+", "+r+" minit.";banner(S.q[0]+" "+r+" min");chime();setTimeout(function(){say(t)},900)}
+$("snd").onclick=function(){snd=!snd;this.textContent=snd?"🔊 Bunyi: Hidup":"🔇 Bunyi: Mati";if(snd){chime();setTimeout(function(){say("Bunyi dihidupkan")},900)}else{try{speechSynthesis.cancel()}catch(e){}}};
+$("call").onclick=function(){announce(true)};
+$("next").onclick=nextOne;
+$("pause").onclick=function(){if(S.paused){S.start=Date.now()-(S.dur*60000-S.left);S.paused=false}else{S.left=rem();S.paused=true}save();draw()};
+$("admb").onclick=function(){$("adm").classList.toggle("on")};
+$("save").onclick=function(){
+ S.q=$("names").value.split("\n").map(function(x){return x.trim()}).filter(Boolean);
+ if(!S.q.length)S.q=["-"];
+ S.loc=$("loc").value||S.loc;S.dur=Math.max(1,parseInt($("dur").value)||15);S.yt=$("yt").value.trim();
+ S.start=Date.now();S.left=S.dur*60000;S.paused=false;save();media();draw();$("adm").classList.remove("on")};
+$("names").value=S.q.join("\n");$("loc").value=S.loc;$("dur").value=S.dur;$("yt").value=S.yt;
+media();tick();setInterval(tick,1000);
+</script>
+</body>
+</html>
